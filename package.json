@@ -1,0 +1,18 @@
+{
+  "name": "stock-garage",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gestion de stock de pièces auto, hors ligne, sur téléphone",
+  "scripts": {
+    "test": "node outils/version.js --verifier && playwright test",
+    "start": "node tests/serveur.js",
+    "version": "node outils/version.js",
+    "icones": "node outils/icones.js"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@zxing/library": "^0.23.0",
+    "qrcode-generator": "^2.0.4"
+  }
+}

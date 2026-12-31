@@ -1,0 +1,8 @@
+node_modules/
+test-results/
+playwright-report/
+# Jamais de données du stock dans le dépôt
+stock-*.json
+stock-*.csv
+sauvegarde*
+.env*
