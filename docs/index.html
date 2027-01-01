@@ -23,18 +23,18 @@
 </head>
 <body>
 <main id="accueil">
-  <div class="deux-boutons">
-    <button class="geant vert" id="btn-ajouter"><span aria-hidden="true">+</span>AJOUTER</button>
-    <button class="geant rouge" id="btn-retirer"><span aria-hidden="true">−</span>RETIRER</button>
-  </div>
-  <div id="bandeaux"></div>
   <div class="barre">
     <input id="recherche" type="search" placeholder="Chercher une pièce" aria-label="Chercher une pièce" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search">
     <button id="btn-menu" class="carre" aria-label="Menu">☰</button>
   </div>
+  <div id="bandeaux"></div>
   <p id="resume" class="discret" role="status"></p>
   <ul id="liste" class="liste"></ul>
   <div id="fin-liste"></div>
+  <div class="bas">
+    <button class="vert" id="btn-ajouter">AJOUTER</button>
+    <button class="rouge" id="btn-retirer">RETIRER</button>
+  </div>
 </main>
 <main id="vue" hidden></main>
 <div id="annonce-etat" role="status" aria-live="polite"></div>

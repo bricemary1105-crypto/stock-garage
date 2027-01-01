@@ -3,7 +3,7 @@ import * as db from './db.js';
 import { chercher } from './recherche.js';
 import { csv } from './textes.js';
 import {
-  $, aller, badge, chargerStock, compteur, confirmer, ecran, elements, entete, html, htmlCompteur, brut, lignePiece,
+  $, aller, badge, chargerStock, compteur, confirmer, ecran, elements, enStock, entete, oublier, html, htmlCompteur, brut, lignePiece,
   pieceDe, poser, retour, signaler, stock, surPiece, toast, uneFois, versAccueil,
 } from './base.js';
 
@@ -13,7 +13,7 @@ const dater = (iso) => dateCourte.format(new Date(iso));
 const signe = (n) => (n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0');
 
 ecran('menu', (_, zone) => {
-  poser(zone, html`${entete('Menu')}${[['historique', 'Historique'], ['inventaire', 'Inventaire'], ['etiquettes', 'Étiquettes'], ['sauvegarde', 'Sauvegarde']]
+  poser(zone, html`${entete('Menu')}${[['historique', 'Historique'], ['epuisees', 'Pièces épuisées'], ['inventaire', 'Inventaire'], ['etiquettes', 'Étiquettes'], ['sauvegarde', 'Sauvegarde']]
     .map(([v, t]) => html`<button class="large principal" data-vers="${v}">${t}</button>`)}`);
   zone.querySelectorAll('[data-vers]').forEach((b) => { b.onclick = () => aller(b.dataset.vers); });
 });
@@ -41,6 +41,25 @@ ecran('historique', async (_, zone, signal) => {
   await suivre();
 });
 
+// ---------- Pièces épuisées ----------
+ecran('epuisees', (_, zone, signal) => {
+  const dessiner = () => {
+    const l = elements().map((e) => e.piece).filter((p) => !enStock(p));
+    poser(zone, html`${entete('Pièces épuisées')}
+      <p class="discret">${l.length ? 'Touchez une pièce pour voir sa fiche ou la remettre en stock.' : 'Aucune pièce épuisée.'}</p>
+      <ul class="liste">${l.map((p) => html`${lignePiece(p)}<li><button class="large danger" style="margin:0" data-supprimer="${p.id}" aria-label="Supprimer ${p.nom}">Supprimer définitivement</button></li>`)}</ul>`);
+  };
+  dessiner();
+  document.addEventListener('stock', dessiner, { signal });
+  zone.addEventListener('click', async (e) => {
+    const b = e.target.closest('button');
+    if (b?.dataset.piece) return aller('fiche', { id: b.dataset.piece });
+    const p = b?.dataset.supprimer && pieceDe(b.dataset.supprimer);
+    if (!p || !(await confirmer('Supprimer définitivement ?', `« ${p.nom}${p.etat === 'occasion' ? ' (occasion)' : ''} »\nSa fiche ne pourra pas être récupérée. Son historique reste visible.`, 'Supprimer', { danger: true }))) return;
+    uneFois(b, async () => { await db.supprimerPiece(p.id); oublier(p.id); toast('Pièce supprimée'); dessiner(); });
+  }, { signal });
+});
+
 // ---------- Inventaire ----------
 ecran('inventaire', async (_, zone, signal) => {
   const dessiner = async () => {
@@ -54,10 +73,12 @@ ecran('inventaire', async (_, zone, signal) => {
     }
     const comptes = new Map(inv.comptages.map((c) => [c.pieceId, c.compte]));
     const faites = elements().map((e) => e.piece).filter((p) => comptes.has(p.id));
+    // Une pièce épuisée n'est pas à compter, mais on peut la chercher si on la retrouve.
+    const aCompter = elements().map((e) => e.piece).filter((p) => enStock(p) && !comptes.has(p.id)).length;
     const ecarts = faites.filter((p) => comptes.get(p.id) !== p.quantite);
     const ligne = (p) => lignePiece(p, html`<span class="qte">${comptes.has(p.id) ? comptes.get(p.id) : '…'}</span>`);
     poser(zone, html`${entete('Inventaire')}
-      <p>Commencé le ${dater(inv.debut)}. <strong data-avance>${faites.length} sur ${stock.size} comptées</strong></p>
+      <p>Commencé le ${dater(inv.debut)}. <strong data-avance>${faites.length} sur ${faites.length + aCompter} comptées</strong></p>
       <button class="large principal sombre" data-scan>Scanner</button>
       <button class="large" data-pause>Pause</button>
       <h2>Écarts (${ecarts.length})</h2>
@@ -71,14 +92,14 @@ ecran('inventaire', async (_, zone, signal) => {
       <button class="large danger" data-abandon>Abandonner l’inventaire</button>`);
     const champ = $('input[type=search]', zone), reste = $('input[type=checkbox]', zone);
     const lister = () => {
-      const l = chercher(elements(), champ.value).map((e) => e.piece).filter((p) => !reste.checked || !comptes.has(p.id));
+      const l = chercher(elements(), champ.value).map((e) => e.piece).filter((p) => (!reste.checked || !comptes.has(p.id)) && (enStock(p) || comptes.has(p.id) || champ.value.trim()));
       poser($('[data-pieces]', zone), l.length ? [l.slice(0, 100).map(ligne),
         l.length > 100 && html`<li class="discret">… et ${l.length - 100} autres. Cherchez par le nom.</li>`] : html`<li class="discret">Aucune pièce ici.</li>`);
     };
     champ.oninput = lister;
     reste.onchange = lister;
     lister();
-    zone.dataset.resume = JSON.stringify({ ecarts: ecarts.length, reste: stock.size - faites.length });
+    zone.dataset.resume = JSON.stringify({ ecarts: ecarts.length, reste: aCompter });
   };
   await dessiner();
   document.addEventListener('stock', () => dessiner().catch(signaler), { signal });
@@ -115,10 +136,10 @@ ecran('compter', async ({ id }, zone, signal) => {
   const deja = inv.comptages.find((c) => c.pieceId === id)?.compte;
   poser(zone, html`${entete('Compter')}
     <div class="carte"><h1>${p.nom} ${badge(p)}</h1><p class="discret">${[p.vehicules, p.reference, p.emplacement].filter(Boolean).join(' · ')}</p>
-      <p>Stock enregistré : <strong>${p.quantite}</strong></p>${deja !== undefined && html`<p>Déjà compté : <strong>${deja}</strong></p>`}</div>
+      <p>Stock enregistré : <strong>${p.quantite || 'épuisée'}</strong></p>${deja !== undefined && html`<p>Déjà compté : <strong>${deja}</strong></p>`}</div>
     <strong>Quantité réelle au total</strong>${htmlCompteur(deja ?? 1, 'Quantité comptée')}
     <p class="erreur" role="alert"></p>
-    <button class="large principal sombre" data-valider>Valider</button>`);
+    <div class="bas"><button class="sombre" data-valider>Valider</button></div>`);
   const b = $('[data-valider]', zone);
   const lire = compteur($('.compteur', zone), { min: 0, surChangement: (n) => {
     b.disabled = Number.isNaN(n);
@@ -148,7 +169,7 @@ ecran('etiquettes', ({ id }, zone) => {
     <button class="large" data-tout>Tout cocher</button><ul class="liste"></ul>`);
   const champ = $('input', zone), bouton = $('[data-imprimer]', zone), ul = $('ul', zone);
   const visibles = () => {
-    const l = chercher(elements(), champ.value).map((e) => e.piece);
+    const l = chercher(elements(), champ.value).map((e) => e.piece).filter((p) => enStock(p) || p.id === id);
     return id ? l.sort((a, b) => (b.id === id) - (a.id === id)) : l;
   };
   const total = () => {

@@ -1,6 +1,6 @@
 // Garde le CODE de l'appli pour le mode hors ligne. Ne touche jamais au stock (IndexedDB).
 // VERSION est calculée par « npm run version » : ne pas la changer à la main.
-const VERSION = 'f8c7c66215f9';
+const VERSION = '6aa01fbab5e3';
 const PREFIXE = 'stock-garage-code-';
 const CACHE = PREFIXE + VERSION;
 const FICHIERS = ['./', 'index.html', 'style.css', 'manifest.webmanifest', 'js/app.js', 'js/base.js', 'js/db.js', 'js/menu.js',

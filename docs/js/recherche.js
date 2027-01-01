@@ -15,6 +15,9 @@ const mot = (m) => ROMAINS[m] ?? singulier(m);
 /** Mots utiles d'une question. */
 export const motsUtiles = (question) => decouper(question).filter((m) => !MOTS_INUTILES.has(m)).map(mot);
 
+/** Même nom, sans tenir compte des accents, majuscules et pluriels. */
+export const memeNom = (a, b) => decouper(a).map(mot).join(' ') === decouper(b).map(mot).join(' ');
+
 /** Prépare une pièce une seule fois, pour chercher vite ensuite. */
 export function indexer(piece) {
   const champs = [piece.nom, piece.reference, piece.vehicules, piece.fournisseur, piece.emplacement, piece.code, piece.codeInterne];

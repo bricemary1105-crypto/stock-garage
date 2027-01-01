@@ -25,6 +25,10 @@ Installez l'appli **avant** d'entrer vos pièces, puis ouvrez-la toujours par so
 
 Au premier scan, autorisez la caméra.
 
+## Pièces épuisées
+
+Une pièce à 0 disparaît de la liste, mais sa fiche est gardée. Scannez-la ou tapez son nom dans AJOUTER pour la reprendre. Pour les revoir ou les supprimer : ☰, **Pièces épuisées**.
+
 ## Sauvegarder
 
 Le stock n'existe que sur ce téléphone. Téléphone perdu ou données du navigateur effacées = stock perdu, sauf si vous avez une sauvegarde.

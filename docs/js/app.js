@@ -1,11 +1,11 @@
 // Accueil, ajouter, retirer et fiche d'une pièce.
 import * as db from './db.js';
-import { chercher, ressemblantes, motsUtiles } from './recherche.js';
+import { chercher, memeNom, ressemblantes, motsUtiles } from './recherche.js';
 import { annonce, lirePrix, nombreFr, prix } from './textes.js';
 import { scanner, messageCamera } from './scan.js';
 import {
-  $, aller, badge, chargerStock, compteur, confirmer, copier, definirAccueil, demarrerEcrans, ecran, elements, entete,
-  html, htmlCompteur, lignePiece, oublier, pieceDe, piecesDuCode, poser, redessiner, retenir, retour, signaler, surPiece, toast,
+  $, aller, badge, chargerStock, compteur, confirmer, copier, definirAccueil, demarrerEcrans, ecran, elements, enStock, entete,
+  html, htmlCompteur, lignePiece, oublier, pieceDe, piecesDuCode, poser, redessiner, retenir, retour, signaler, surPiece, surveillerClavier, toast,
   uneFois, versAccueil,
 } from './base.js';
 import { bandeauSauvegarde } from './menu.js';
@@ -17,7 +17,7 @@ const nomComplet = (p) => p.nom + (p.etat === 'occasion' ? ' (occasion)' : '');
 // ---------- Confirmation avec Annuler pendant 10 secondes ----------
 function confirmerMouvement({ piece, mouvement: m }) {
   const quoi = m.type === 'retrait' ? 'Retiré' : 'Ajouté';
-  toast(`✓ ${quoi} : ${Math.abs(m.delta)} × ${nomComplet(piece)}. Stock : ${piece.quantite}`, {
+  toast(`✓ ${quoi} : ${Math.abs(m.delta)} × ${nomComplet(piece)}. ${enStock(piece) ? `Stock : ${piece.quantite}` : 'Pièce épuisée'}`, {
     annuler: async () => {
       try {
         const r = await db.annulerMouvement(m.id);
@@ -34,16 +34,24 @@ function confirmerMouvement({ piece, mouvement: m }) {
 const MORCEAU = 60;
 let trouves = [], affichees = MORCEAU;
 
+// Rien en stock pour cette recherche : épuisée, ou inconnue ?
+const reponseVide = (resultats) => (resultats.length
+  ? html`<strong>Non, plus en stock</strong><br><small class="discret">${resultats.slice(0, 3).map((e) => nomComplet(e.piece)).join(', ')}${resultats.length > 3 && '…'}</small>`
+  : 'Aucune pièce trouvée. Essayez avec moins de mots.');
+
 function dessinerListe() {
   if ($('#accueil').hidden) return;
   const question = $('#recherche').value;
-  const tous = elements();
-  trouves = chercher(tous, question);
-  let resume = tous.length ? pluriel(tous.length, 'pièce') : '';
+  const tous = elements(), resultats = chercher(tous, question);
+  const nombre = tous.filter((e) => enStock(e.piece)).length;
+  trouves = resultats.filter((e) => enStock(e.piece));
+  let resume = nombre ? pluriel(nombre, 'pièce') : '';
   if (motsUtiles(question).length) resume = trouves.length ? pluriel(trouves.length, 'résultat') : '';
   $('#resume').textContent = resume;
   poser($('#liste'), trouves.length ? trouves.slice(0, affichees).map((e) => lignePiece(e.piece)) : html`<li class="vide">${
-    tous.length ? 'Aucune pièce trouvée. Essayez avec moins de mots.' : 'Aucune pièce pour l’instant. Touchez AJOUTER pour commencer.'}</li>`);
+    !tous.length ? 'Aucune pièce pour l’instant. Touchez AJOUTER pour commencer.'
+      : !motsUtiles(question).length ? 'Plus aucune pièce en stock. Les anciennes sont dans Menu, Pièces épuisées.'
+        : reponseVide(resultats)}</li>`);
 }
 definirAccueil(() => { dessinerListe(); bandeauSauvegarde($('#bandeaux')).catch(console.error); });
 document.addEventListener('stock', dessinerListe);
@@ -74,7 +82,7 @@ ecran('scan', async ({ but, id }, zone, signal) => {
     <div class="viseur"><div></div></div>
     <p class="message" role="status">Visez le code-barres</p>
     <button class="large" data-lampe hidden>Allumer la lampe</button>
-    ${but !== 'associer' && html`<button class="large sans-code">Sans code</button>`}`);
+    ${but !== 'associer' && html`<div class="bas"><button class="sans-code">Sans code</button></div>`}`);
   if (but !== 'associer') $('.sans-code', zone).onclick = () => aller('sanscode', { but }, { remplacer: true });
   try {
     const piste = await scanner($('video', zone), signal, (code) => traiterCode(code, but, id));
@@ -111,7 +119,7 @@ function traiterCode(code, but, id) {
 ecran('choix', ({ but, code }, zone) => {
   poser(zone, html`${entete('Neuf ou occasion ?')}<p>${piecesDuCode(code)[0]?.nom}</p>
     ${piecesDuCode(code).map((p) => html`<button class="large geant" data-piece="${p.id}">
-      ${p.etat === 'neuf' ? 'NEUF' : 'OCCASION'}<small class="discret">En stock : ${p.quantite}</small></button>`)}`);
+      ${p.etat === 'neuf' ? 'NEUF' : 'OCCASION'}<small class="discret">${enStock(p) ? `En stock : ${p.quantite}` : 'Épuisée'}</small></button>`)}`);
   surPiece(zone, (p) => suite(but, p.id));
 });
 
@@ -141,24 +149,36 @@ ecran('sanscode', ({ but, code }, zone, signal) => {
   const creer = but === 'ajouter';
   poser(zone, html`${entete(but === 'associer' ? 'Associer à quelle pièce ?' : `${TITRES[but]} sans code`)}
     <input type="search" aria-label="Nom de la pièce" placeholder="Nom de la pièce" autocomplete="off" autocorrect="off" spellcheck="false">
-    ${creer && html`<button class="large principal vert" data-nouvelle hidden></button>`}
+    ${creer && html`<div class="bas" hidden><button data-nouvelle></button><button class="vert" data-reprendre hidden></button></div>`}
     <p class="discret" role="status"></p><ul class="liste"></ul>`);
-  const champ = $('input', zone), nouvelle = $('[data-nouvelle]', zone);
+  const champ = $('input', zone), nouvelle = $('[data-nouvelle]', zone), reprendre = $('[data-reprendre]', zone);
+  let ancienne; // pièce épuisée qui porte exactement ce nom
   const dessiner = () => {
     const nom = champ.value.trim();
     const tous = elements();
-    const liste = creer && nom ? ressemblantes(tous, nom) : chercher(tous, nom);
+    const resultats = creer && nom ? ressemblantes(tous, nom) : chercher(tous, nom);
+    // Une pièce épuisée n'apparaît que si elle peut servir : pour la remettre en stock ou lui lier un code.
+    const avecEpuisees = but === 'associer' || (but === 'compter' && motsUtiles(nom).length) || (creer && nom);
+    const liste = avecEpuisees ? resultats : resultats.filter((e) => enStock(e.piece));
     if (creer) {
-      nouvelle.hidden = !nom;
-      nouvelle.textContent = `Nouvelle pièce : ${nom}`;
+      const memes = nom ? tous.filter((e) => memeNom(e.piece.nom, nom)) : [];
+      ancienne = memes.length === 1 && !enStock(memes[0].piece) ? memes[0].piece : null;
+      $('.bas', zone).hidden = !nom;
+      reprendre.hidden = !ancienne;
+      nouvelle.className = ancienne ? '' : 'vert';
+      nouvelle.textContent = ancienne ? 'Nouvelle pièce' : `Nouvelle pièce : ${nom}`;
+      reprendre.textContent = 'Reprendre';
     }
-    $('[role=status]', zone).textContent = creer && nom && liste.length ? 'Déjà en stock ? Touchez la pièce :'
-      : !liste.length && !creer ? 'Aucune pièce trouvée.' : '';
+    $('[role=status]', zone).textContent = creer && nom && liste.length ? 'Déjà connue ? Touchez la pièce :'
+      : liste.length || creer ? '' : resultats.length && nom ? `Non, plus en stock : ${resultats.slice(0, 3).map((e) => nomComplet(e.piece)).join(', ')}` : 'Aucune pièce trouvée.';
     poser($('.liste', zone), liste.slice(0, 60).map((e) => lignePiece(e.piece)));
   };
   champ.oninput = dessiner;
   document.addEventListener('stock', dessiner, { signal });
-  if (creer) nouvelle.onclick = () => aller('formulaire', { nom: champ.value.trim() });
+  if (creer) {
+    nouvelle.onclick = () => aller('formulaire', { nom: champ.value.trim() });
+    reprendre.onclick = () => suite(but, ancienne.id);
+  }
   surPiece(zone, async (p) => {
     if (but !== 'associer') return suite(but, p.id);
     if (p.code && !(await confirmer('Remplacer le code ?', `« ${p.nom} » a déjà le code ${p.code}.\nNouveau code : ${code}`, 'Remplacer'))) return;
@@ -184,13 +204,13 @@ ecran('quantite', ({ id, sens }, zone, signal) => {
       <p>En stock : <strong data-stock></strong></p></div>
     ${htmlCompteur(1, 'Quantité')}
     <p class="erreur" role="alert"></p>
-    <button class="large principal ${retrait ? 'rouge' : 'vert'}" data-valider></button>
+    <div class="bas"><button class="${retrait ? 'rouge' : 'vert'}" data-valider></button></div>
     ${!retrait && (p.code ? !jumelle : true) && html`<button class="large" data-autre>Ajouter en ${autreEtat} (stock séparé)</button>`}`);
   const bouton = $('[data-valider]', zone);
   const opId = crypto.randomUUID(); // un écran = une seule opération possible
   const verifier = (n) => {
     const stock = pieceDe(id)?.quantite ?? 0;
-    $('[data-stock]', zone).textContent = stock;
+    $('[data-stock]', zone).textContent = stock || 'épuisée';
     const erreur = Number.isNaN(n) ? 'Entrez une quantité d’au moins 1.'
       : retrait && n > stock ? db.messageInsuffisant(stock) : '';
     $('.erreur', zone).textContent = erreur;
@@ -227,7 +247,7 @@ ecran('formulaire', ({ id, code, nom, modele, etat }, zone) => {
   const decimal = html`inputmode="decimal"`;
   poser(zone, html`${entete(existante ? 'Modifier la pièce' : 'Nouvelle pièce')}
     ${code && html`<div class="carte"><p>Nouveau code : <strong>${code}</strong></p>
-      ${elements().length > 0 && html`<button type="button" class="large" data-associer>C’est une pièce déjà en stock</button>`}</div>`}
+      ${elements().length > 0 && html`<button type="button" class="large" data-associer>C’est une pièce déjà connue</button>`}</div>`}
     <form novalidate>
       ${champ('nom', 'Nom', base.nom)}
       <div data-doublons></div>
@@ -244,10 +264,9 @@ ecran('formulaire', ({ id, code, nom, modele, etat }, zone) => {
         ${champ('prixAchat', 'Prix d’achat (€)', base.prixAchat !== undefined && nombreFr(base.prixAchat), decimal)}
         ${champ('prixVente', 'Prix de vente (€)', base.prixVente !== undefined && nombreFr(base.prixVente), decimal)}
       </details>
-      <p class="erreur" role="alert"></p>
-      <button class="large principal vert">Enregistrer</button>
+      <div class="bas"><p class="erreur" role="alert"></p><button class="vert">Enregistrer</button></div>
     </form>`);
-  const f = $('form', zone), bouton = $('form > button', zone);
+  const f = $('form', zone), bouton = $('.bas button', zone);
   const opId = crypto.randomUUID();
   const lire = compteur($('.compteur', zone), { min: 0 });
 
@@ -255,7 +274,7 @@ ecran('formulaire', ({ id, code, nom, modele, etat }, zone) => {
     const doublons = $('[data-doublons]', zone);
     f.elements.nom.oninput = () => {
       const liste = ressemblantes(elements(), f.elements.nom.value, 3);
-      poser(doublons, liste.length > 0 && html`<p class="discret">Déjà en stock ? Touchez la pièce :</p>
+      poser(doublons, liste.length > 0 && html`<p class="discret">Déjà connue ? Touchez la pièce :</p>
         <ul class="liste">${liste.map((e) => lignePiece(e.piece))}</ul>`);
     };
     f.elements.nom.oninput();
@@ -330,7 +349,8 @@ ecran('fiche', ({ id }, zone, signal) => {
       <div class="carte"><div class="compteur">
         <button data-delta="-1" aria-label="Retirer 1" ${p.quantite === 0 && html`disabled`}>−</button>
         <output aria-label="Quantité en stock">${p.quantite}</output>
-        <button data-delta="1" aria-label="Ajouter 1">+</button></div></div>
+        <button data-delta="1" aria-label="Ajouter 1">+</button></div>
+        ${!enStock(p) && html`<p class="epuisee">Épuisée : elle n’est plus dans la liste du stock.</p>`}</div>
       <div class="carte"><dl>${DETAILS.filter(([, c]) => p[c] !== undefined).map(([l, c, f]) => html`<div><dt>${l}</dt><dd>${f ? f(p[c]) : p[c]}</dd></div>`)}</dl></div>
       <button class="large sombre" data-modifier>Modifier</button>
       <button class="large" data-annonce>Texte de l’annonce</button>
@@ -382,6 +402,7 @@ function montrerAnnonce(p) {
 try {
   await chargerStock();
   demarrerEcrans();
+  surveillerClavier();
   document.documentElement.dataset.pret = '1';
 } catch (e) {
   console.error(e);
@@ -406,7 +427,7 @@ if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
       sw.postMessage('activer');
     };
-    $('#accueil').insertBefore(z, $('.barre'));
+    $('#bandeaux').before(z);
   };
   navigator.serviceWorker.register('./sw.js').then((r) => {
     if (r.waiting) proposer(r.waiting);

@@ -1,5 +1,5 @@
 import { test as brut } from '@playwright/test';
-import { test, expect, remplir, pret, ajouter, sansCode, bouton, quantiteListe, surAccueil, ligne } from './outils.js';
+import { test, expect, remplir, pret, ajouter, sansCode, bouton, quantiteListe, surAccueil, ligne, lire } from './outils.js';
 import { serveur, remplacerVersion } from './serveur.js';
 import { ean13, ean8, code128, code39 } from './codes.js';
 
@@ -26,11 +26,14 @@ test('une mise à jour de l’appli garde le stock', async ({ page, browserName 
   await page.goto(`http://localhost:${serveur.address().port}/`); await pret(page);
   await page.evaluate(() => navigator.serviceWorker.ready);
   await remplir(page, [{ nom: 'Turbo', quantite: 4 }]);
+  await page.evaluate(async () => { const db = await import('/js/db.js'); const [p] = await db.listerPieces(); await db.bougerStock(p.id, -1, crypto.randomUUID()); });
+  const avant = await lire(page);
   remplacerVersion('nouvelle');
   await page.evaluate(async () => (await navigator.serviceWorker.getRegistration()).update());
   await Promise.all([page.waitForEvent('load'), bouton(page, 'Mettre à jour').click()]);
   await pret(page);
-  await quantiteListe(page, 'Turbo', 4);
+  await quantiteListe(page, 'Turbo', 3);
+  expect({ ...(await lire(page)), date: 0 }).toEqual({ ...avant, date: 0 }); // pièces et historique identiques
   await expect.poll(() => page.evaluate(() => caches.keys())).toEqual(['stock-garage-code-nouvelle']);
   serveur.close();
 });
@@ -39,7 +42,7 @@ test('1000 pièces : rapide', async ({ page, browserName }) => {
   await page.evaluate(async () => {
     const db = await import('/js/db.js'), date = new Date().toISOString();
     const pieces = Array.from({ length: 1000 }, (_, i) => ({ id: `p${i}`, nom: `Pièce ${['filtre', 'disque', 'bougie', 'rotule'][i % 4]} ${i}`, etat: i % 5 ? 'neuf' : 'occasion',
-      quantite: i % 9, code: String(3200000000000 + i), codeInterne: `SG-${String(i + 1).padStart(6, '0')}`, vehicules: `Clio ${i % 5}`, emplacement: `B${i % 30}`, creeLe: date }));
+      quantite: 1 + (i % 9), code: String(3200000000000 + i), codeInterne: `SG-${String(i + 1).padStart(6, '0')}`, vehicules: `Clio ${i % 5}`, emplacement: `B${i % 30}`, creeLe: date }));
     await db.importer({ format: 'stock-garage', version: 1, date, pieces, mouvements: [] });
   });
   if (browserName === 'chromium') await page.evaluate(() => navigator.serviceWorker.ready);

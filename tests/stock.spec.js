@@ -55,7 +55,7 @@ test('code inconnu : associer à une pièce existante', async ({ page }) => {
   await remplir(page, [PLAQ]);
   await montrerCode(page, '3200000000036');
   await ajouter(page);
-  await bouton(page, 'C’est une pièce déjà en stock').click();
+  await bouton(page, 'C’est une pièce déjà connue').click();
   await page.locator('#vue [data-piece]').click();
   await valider(page); await surAccueil(page);
   await quantiteListe(page, 'Plaquettes', 4);
@@ -207,7 +207,7 @@ test('neuf et occasion : deux stocks, choix au scan', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Neuf ou occasion ?' })).toBeVisible();
   await bouton(page, 'OCCASION', false).click();
   await valider(page); await surAccueil(page);
-  await quantiteListe(page, 'OCCASION', 0);
+  await expect(ligne(page, 'OCCASION')).toHaveCount(0); // épuisée : plus dans la liste
   expect((await lire(page)).pieces.map((p) => [p.etat, p.quantite]).sort()).toEqual([['neuf', 3], ['occasion', 0]]);
   // Même code et même état : refusé
   const e = await page.evaluate(async () => (await import('/js/db.js')).creerPiece({ nom: 'X', code: '3200000000012', quantite: 1 }, 'a').catch((x) => x.message));
@@ -256,4 +256,17 @@ test('« Sans code » reste visible au scan, même avec le message Annuler', asy
   await expect(bouton(page, 'Annuler')).toBeVisible();
   await bouton(page, 'Sans code').click({ timeout: 2000 }); // échoue si quelque chose le recouvre
   await expect(page.getByLabel('Nom de la pièce')).toBeVisible();
+});
+
+test('AJOUTER puis RETIRER sans code : un seul écran s’ouvre, le bon', async ({ page }) => {
+  await remplir(page, [PLAQ]);
+  for (const ouvrir of [ajouter, retirer, ajouter, retirer]) {
+    await ouvrir(page); await sansCode(page);
+    await page.getByLabel('Nom de la pièce').fill('plaquettes');
+    await page.locator('#vue [data-piece]').click();
+    await expect(page.locator('#vue [data-valider]')).toHaveText(ouvrir === ajouter ? 'AJOUTER 1' : 'RETIRER 1');
+    expect(await page.evaluate(() => history.state.prof)).toBe(2);
+    await valider(page); await surAccueil(page);
+  }
+  await quantiteListe(page, 'Plaquettes', 3);
 });

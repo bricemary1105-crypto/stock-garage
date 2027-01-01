@@ -49,16 +49,19 @@ export const definirAccueil = (f) => { surAccueil = f; };
 
 function afficher() {
   const { vue = 'accueil', params = {} } = history.state ?? {};
-  const accueil = $('#accueil'), zone = $('#vue');
+  const accueil = $('#accueil'), ancienne = $('#vue');
+  // Zone neuve à chaque écran : les actions de l'écran précédent disparaissent avec lui.
+  const zone = ancienne.cloneNode(false);
   if (!accueil.hidden) hautAccueil = scrollY;
   quitter.abort();
   quitter = new AbortController();
   document.querySelectorAll('dialog').forEach((d) => d.close());
-  zone.replaceChildren();
   zone.className = '';
+  ancienne.replaceWith(zone);
   const chezMoi = vue === 'accueil' || !ecrans[vue];
   accueil.hidden = !chezMoi;
   zone.hidden = chezMoi;
+  document.dispatchEvent(new Event('ecran'));
   if (chezMoi) { surAccueil(); scrollTo(0, hautAccueil); return; }
   scrollTo(0, 0);
   Promise.resolve(ecrans[vue](params, zone, quitter.signal)).catch(signaler);
@@ -87,7 +90,9 @@ export const entete = (titre) => html`<header class="entete">
   <button class="carre" data-retour aria-label="Retour">←</button><h1>${titre}</h1></header>`;
 
 export const badge = (p) => p.etat === 'occasion' && html`<span class="badge">OCCASION</span>`;
-export const lignePiece = (p, droite = html`<span class="qte ${p.quantite === 0 && 'zero'}">${p.quantite}</span>`) => html`
+export const enStock = (p) => p.quantite > 0;
+// Une pièce à 0 n'affiche jamais « 0 », mais « Épuisée ».
+export const lignePiece = (p, droite = enStock(p) ? html`<span class="qte">${p.quantite}</span>` : html`<span class="epuisee">Épuisée</span>`) => html`
   <li><button class="ligne" data-piece="${p.id}"><span><strong>${p.nom} ${badge(p)}</strong>
   <small>${[p.vehicules, p.reference, p.emplacement].filter(Boolean).join(' · ')}</small></span>${droite}</button></li>`;
 
@@ -95,6 +100,28 @@ export const surPiece = (el, action) => el.addEventListener('click', (e) => {
   const b = e.target.closest('[data-piece]');
   if (b) action(pieceDe(b.dataset.piece));
 });
+
+// ---------- Clavier ----------
+// Repère le clavier du téléphone, qu'il recouvre la page (Chrome, Safari) ou qu'il la rétrécisse (autres).
+export function surveillerClavier() {
+  const vue = window.visualViewport;
+  let largeur = 0, hauteurMax = 0;
+  const mesurer = () => {
+    if (innerWidth !== largeur) { largeur = innerWidth; hauteurMax = 0; } // rotation
+    const visible = vue ? vue.height * vue.scale : innerHeight;
+    hauteurMax = Math.max(hauteurMax, innerHeight, visible);
+    const saisie = document.activeElement?.matches('input:not([type=checkbox]):not([type=radio]):not([type=file]), textarea');
+    const ouvert = Boolean(saisie) && hauteurMax - visible > 150;
+    document.documentElement.classList.toggle('clavier', ouvert);
+    document.documentElement.style.setProperty('--clavier', `${ouvert ? Math.max(0, Math.round(innerHeight - visible)) : 0}px`);
+  };
+  mesurer();
+  (vue ?? window).addEventListener('resize', mesurer);
+  const plusTard = () => setTimeout(mesurer, 300);
+  for (const evenement of ['focusin', 'focusout', 'ecran']) document.addEventListener(evenement, plusTard);
+  // Toucher un bouton de la barre ne ferme pas le clavier : sinon la barre bougerait sous le doigt et l'appui se perdrait.
+  document.addEventListener('mousedown', (e) => { if (e.target.closest?.('.clavier .bas button')) e.preventDefault(); });
+}
 
 // ---------- Messages ----------
 let minuterie;
