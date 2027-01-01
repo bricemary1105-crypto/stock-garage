@@ -66,6 +66,20 @@ export function messageCamera(e) {
   return 'La caméra ne démarre pas. Fermez les autres applis qui l’utilisent, ou touchez « Sans code ».';
 }
 
+const NETTETE = { focusMode: 'continuous' };
+
+/** Le téléphone laisse-t-il commander le flash ? Certains ne le disent qu'un instant après le démarrage. */
+export async function lampePossible(piste, signal) {
+  for (let i = 0; i < 10 && !signal.aborted && piste.getCapabilities; i++) {
+    if (piste.getCapabilities().torch) return true;
+    await pause(150);
+  }
+  return false;
+}
+/** Renvoie false si le téléphone refuse. La lampe s'éteint seule quand la caméra s'arrête. */
+export const allumerLampe = (piste, allumee) =>
+  piste.applyConstraints({ advanced: [NETTETE, { torch: allumee }] }).then(() => true, () => false);
+
 /**
  * Démarre la caméra et appelle surCode(code) UNE seule fois.
  * Tout s'arrête dès que « signal » est interrompu.
@@ -78,7 +92,7 @@ export async function scanner(video, signal, surCode) {
   if (signal.aborted) { arreter(); return null; }
   signal.addEventListener('abort', arreter, { once: true });
   const piste = flux.getVideoTracks()[0];
-  piste.applyConstraints?.({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+  piste.applyConstraints?.({ advanced: [NETTETE] }).catch(() => {});
   video.srcObject = flux;
   video.play().catch(() => {}); // sans attendre : la boucle vérifie elle-même que l’image arrive
 

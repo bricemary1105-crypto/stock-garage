@@ -2,7 +2,7 @@
 import * as db from './db.js';
 import { chercher, memeNom, ressemblantes, motsUtiles } from './recherche.js';
 import { annonce, lirePrix, nombreFr, prix } from './textes.js';
-import { scanner, messageCamera } from './scan.js';
+import { allumerLampe, lampePossible, messageCamera, scanner } from './scan.js';
 import {
   $, aller, badge, chargerStock, compteur, confirmer, copier, definirAccueil, demarrerEcrans, ecran, elements, enStock, entete,
   html, htmlCompteur, lignePiece, oublier, pieceDe, piecesDuCode, poser, redessiner, retenir, retour, signaler, surPiece, surveillerClavier, toast,
@@ -76,6 +76,9 @@ surPiece($('#liste'), (p) => aller('fiche', { id: p.id }));
 // ---------- Scan ----------
 const TITRES = { ajouter: 'Ajouter', retirer: 'Retirer', compter: 'Inventaire', associer: 'Associer un code' };
 
+// La lampe s'allume à chaque scan. Si on l'éteint, elle reste éteinte jusqu'à la fermeture de l'appli.
+let lampeVoulue = true;
+
 ecran('scan', async ({ but, id }, zone, signal) => {
   zone.className = 'scan';
   poser(zone, html`<video muted playsinline autoplay></video>${entete(TITRES[but])}
@@ -90,16 +93,19 @@ ecran('scan', async ({ but, id }, zone, signal) => {
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && (piste.readyState === 'ended' || piste.muted)) redessiner();
     }, { signal });
-    if (piste.getCapabilities?.().torch) {
-      const b = $('[data-lampe]', zone);
-      let allumee = false;
+    if (!(await lampePossible(piste, signal))) return;
+    const b = $('[data-lampe]', zone);
+    const regler = async (allumee) => {
+      const ok = await allumerLampe(piste, allumee);
+      b.textContent = ok && allumee ? 'Éteindre la lampe' : 'Allumer la lampe';
       b.hidden = false;
-      b.onclick = async () => {
-        allumee = !allumee;
-        await piste.applyConstraints({ advanced: [{ torch: allumee }] }).catch(() => {});
-        b.textContent = allumee ? 'Éteindre la lampe' : 'Allumer la lampe';
-      };
-    }
+      return ok;
+    };
+    b.onclick = () => uneFois(b, async () => {
+      lampeVoulue = b.textContent === 'Allumer la lampe';
+      if (!(await regler(lampeVoulue))) toast('La lampe ne répond pas sur ce téléphone.', { rate: true });
+    });
+    await regler(lampeVoulue);
   } catch (e) {
     if (!signal.aborted) $('.message', zone).textContent = messageCamera(e);
   }

@@ -23,7 +23,7 @@ Gardez toujours la même adresse : le stock est lié à elle. Une autre adresse 
 
 Installez l'appli **avant** d'entrer vos pièces, puis ouvrez-la toujours par son icône. Sur iPhone, Safari et l'appli installée ont deux stocks séparés.
 
-Au premier scan, autorisez la caméra.
+Au premier scan, autorisez la caméra. La lampe s'allume toute seule si le téléphone le permet ; un bouton permet de l'éteindre.
 
 ## Pièces épuisées
 
